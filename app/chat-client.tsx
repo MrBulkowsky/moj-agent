@@ -62,9 +62,9 @@ export default function Home() {
   return (
     <main className="flex h-dvh items-center justify-center bg-slate-100 p-3 text-slate-900 sm:p-8">
       <section className="flex h-full max-h-[720px] w-full max-w-2xl flex-col rounded-3xl border border-slate-200 bg-white shadow-sm">
-        <header className="flex items-center justify-between border-b border-slate-200 p-6">
+        <header className="flex items-center justify-between rounded-t-3xl bg-slate-800 p-6 text-white">
           <h1 className="text-2xl font-bold">Mój chatbot</h1>
-          <button type="button" className="text-indigo-700" onClick={async () => {
+          <button type="button" className="rounded-lg px-3 py-2 text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-white" onClick={async () => {
             try {
               const response = await fetch("/api/session", { method: "DELETE" });
               if (!response.ok) throw new Error();
