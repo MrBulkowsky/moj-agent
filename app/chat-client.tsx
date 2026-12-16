@@ -60,7 +60,10 @@ export default function Home() {
   }
 
   return (
-    <main className="flex h-dvh items-center justify-center bg-slate-950 p-3 text-slate-900 sm:p-8">
+    <main
+      className="flex h-dvh items-center justify-center bg-slate-950 bg-cover bg-center bg-no-repeat p-3 text-slate-900 sm:p-8"
+      style={{ backgroundImage: "linear-gradient(rgba(2, 6, 23, 0.25), rgba(2, 6, 23, 0.25)), url('/cyberpunk-office.webp')" }}
+    >
       <section className="flex h-full max-h-[720px] w-full max-w-2xl flex-col rounded-3xl border border-slate-700 bg-white shadow-sm">
         <header className="flex items-center justify-between rounded-t-3xl bg-slate-800 p-6 text-white">
           <h1 className="text-2xl font-bold">Mój chatbot</h1>
