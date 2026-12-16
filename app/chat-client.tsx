@@ -60,8 +60,8 @@ export default function Home() {
   }
 
   return (
-    <main className="flex h-dvh items-center justify-center bg-slate-100 p-3 text-slate-900 sm:p-8">
-      <section className="flex h-full max-h-[720px] w-full max-w-2xl flex-col rounded-3xl border border-slate-200 bg-white shadow-sm">
+    <main className="flex h-dvh items-center justify-center bg-slate-950 p-3 text-slate-900 sm:p-8">
+      <section className="flex h-full max-h-[720px] w-full max-w-2xl flex-col rounded-3xl border border-slate-700 bg-white shadow-sm">
         <header className="flex items-center justify-between rounded-t-3xl bg-slate-800 p-6 text-white">
           <h1 className="text-2xl font-bold">Mój chatbot</h1>
           <button type="button" className="rounded-lg px-3 py-2 text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-white" onClick={async () => {
@@ -74,9 +74,9 @@ export default function Home() {
             }
           }}>Wyjdź</button>
         </header>
-        <div ref={log} role="log" aria-label="Rozmowa" className="flex-1 space-y-3 overflow-y-auto p-5">
+        <div ref={log} role="log" aria-label="Rozmowa" className="flex-1 space-y-3 overflow-y-auto bg-slate-900 p-5 text-slate-100">
           {messages.map(({ role, content }, index) => (
-            <p key={index} className={`w-fit max-w-4/5 rounded-2xl px-4 py-2 whitespace-pre-wrap wrap-anywhere ${role === "user" ? "ml-auto bg-indigo-100" : "bg-slate-100"}`}>
+            <p key={index} className={`w-fit max-w-4/5 rounded-2xl px-4 py-2 whitespace-pre-wrap wrap-anywhere ${role === "user" ? "ml-auto bg-indigo-700 text-white" : "bg-slate-800"}`}>
               {content}
             </p>
           ))}
