@@ -1,7 +1,7 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { streamText } from "ai";
 import { hasSession, sameOrigin } from "@/lib/session";
-import { chatInstructions, fewShotMessages } from "@/lib/chat-instructions";
+import { chatInstructions } from "@/lib/chat-instructions";
 
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     const result = streamText({
       model: openrouter(model),
       instructions: chatInstructions,
-      messages: [...fewShotMessages, ...messages],
+      messages,
       abortSignal: request.signal,
       maxRetries: 0,
       onError: () => {}, // Nie loguj danych dostawcy.
