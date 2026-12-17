@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { chatEventSchema, readChatEvents, type ChatOutput } from "@/lib/chat-output";
+import { chatEventSchema, readChatEvents } from "@/lib/chat-output";
 
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -42,20 +42,24 @@ export default function Home() {
       }
       if (!response.body) throw new Error();
       let raw = "";
-      let answer: ChatOutput | undefined;
+      let answer: string | undefined;
       for await (const event of readChatEvents(response.body)) {
         if (event.type === "error") { failure = event.message; throw new Error(); }
         if (event.type === "delta") { raw += event.text; setPreview(raw); }
         if (event.type === "result") {
           if (answer) throw new Error();
-          answer = event.value;
+          answer = JSON.stringify(event.value, null, 2);
+        }
+        if (event.type === "text-result") {
+          if (answer !== undefined) throw new Error();
+          answer = event.text;
         }
       }
       if (!answer) {
-        failure = "Nie otrzymano pełnego, poprawnego wyniku JSON. Spróbuj ponownie.";
+        failure = "Nie otrzymano pełnej odpowiedzi. Spróbuj ponownie.";
         throw new Error();
       }
-      setMessages([...history, { role: "assistant", content: JSON.stringify(answer, null, 2) }]);
+      setMessages([...history, { role: "assistant", content: answer }]);
     } catch {
       setError(failure);
       setMessages(messages);

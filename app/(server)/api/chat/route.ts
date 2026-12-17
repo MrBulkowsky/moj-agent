@@ -1,8 +1,8 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { Output, streamText } from "ai";
 import { hasSession, sameOrigin } from "@/lib/session";
-import { chatInstructions, fewShotMessages } from "@/lib/chat-instructions";
-import { chatOutputSchema, createChatStream, providerError } from "@/lib/chat-output";
+import { chatInstructions } from "@/lib/chat-instructions";
+import { createChatStream, providerError } from "@/lib/chat-output";
 
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -32,15 +32,15 @@ export async function POST(request: Request) {
     const result = streamText({
       model: openrouter(model),
       instructions: chatInstructions,
-      messages: [...fewShotMessages, ...messages],
-      output: Output.object({ schema: chatOutputSchema, name: "studio_nova_reply" }),
+      messages,
+      output: Output.text(),
       maxOutputTokens: 1200,
       include: { rawChunks: true },
       abortSignal: AbortSignal.any([request.signal, abort.signal, AbortSignal.timeout(60000)]),
       maxRetries: 0,
       onError: () => {}, // Nie loguj danych dostawcy.
     });
-    return new Response(createChatStream(result, () => abort.abort()), {
+    return new Response(createChatStream(result, () => abort.abort(), "text"), {
       headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
     });
   } catch (error) {

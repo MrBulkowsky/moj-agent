@@ -1,5 +1,10 @@
 # Wynik JSON Studio Nova
 
+Ten dokument opisuje etap JSON zachowany w historii projektu.
+Na aktualne polecenie użytkownika aktywna trasa używa Output.text i instrukcji
+Studio Nova z krótką propozycją dla klienta oraz informacją dla pracownika.
+Nie przesyła przykładów few-shot JSON. Schemat i jego testy pozostają w kodzie.
+
 Serwer korzysta z AI SDK 7, streamText i Output.object ze schematem Zod.
 OpenRouter otrzymuje response_format json_schema. Wybrany model musi obsługiwać
 wyniki strukturalne. Nie przełączamy automatycznie modelu ani nie ponawiamy

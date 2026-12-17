@@ -8,14 +8,18 @@ const valid = { category: "support", priority: "high", draft: "Prosimy o opis pr
 let count = 0;
 const encoder = new TextEncoder();
 
-async function generate(text, finishReason = "stop", refusal = false) {
+async function generate(text, finishReason = "stop", refusal = false, format = "json") {
   const provider = createOpenRouter({
     apiKey: "test-only",
     fetch: async (_url, init) => {
       const request = JSON.parse(init.body);
-      assert.equal(request.response_format.type, "json_schema");
-      assert.equal(request.response_format.json_schema.strict, true);
-      assert.equal(request.response_format.json_schema.schema.additionalProperties, false);
+      if (format === "json") {
+        assert.equal(request.response_format.type, "json_schema");
+        assert.equal(request.response_format.json_schema.strict, true);
+        assert.equal(request.response_format.json_schema.schema.additionalProperties, false);
+      } else {
+        assert.equal(request.response_format, undefined);
+      }
       const part = (delta, finish_reason) => ({
         id: "test", object: "chat.completion.chunk", created: 1, model: "test",
         choices: [{ index: 0, delta, finish_reason }],
@@ -32,14 +36,14 @@ async function generate(text, finishReason = "stop", refusal = false) {
   });
   const result = streamText({
     model: provider("test/model"),
-    output: Output.object({ schema: chatOutputSchema }),
+    output: format === "json" ? Output.object({ schema: chatOutputSchema }) : Output.text(),
     prompt: "test",
     include: { rawChunks: true },
     maxRetries: 0,
     onError: () => {},
   });
   const events = [];
-  for await (const event of readChatEvents(createChatStream(result))) events.push(event);
+  for await (const event of readChatEvents(createChatStream(result, () => {}, format))) events.push(event);
   return events;
 }
 
@@ -54,6 +58,11 @@ const success = await generate(JSON.stringify(valid));
 assert.deepEqual(success.at(-1), { type: "result", value: valid });
 assert.ok(success.filter(e => e.type === "delta").length >= 1);
 count++;
+const shortText = "Konsultacja trwa 45 minut i kosztuje 150 zł brutto.";
+const textEvents = await generate(shortText, "stop", false, "text");
+assert.deepEqual(textEvents.at(-1), { type: "text-result", text: shortText }); count++;
+expectError(await generate(shortText, "length", false, "text"), "TRUNCATED");
+expectError(await generate("", "content_filter", false, "text"), "REFUSED");
 
 // Przypadki z niepoprawne_wyniki.json materiałów lekcji, zachowane dla powtarzalnego testu.
 const fixtures = JSON.parse(fs.readFileSync(new URL("./fixtures/invalid-results.json", import.meta.url), "utf8"));

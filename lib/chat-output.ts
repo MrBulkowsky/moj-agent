@@ -17,6 +17,7 @@ const errorCodeSchema = z.enum([
 export const chatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("delta"), text: z.string() }).strict(),
   z.object({ type: z.literal("result"), value: chatOutputSchema }).strict(),
+  z.object({ type: z.literal("text-result"), text: z.string().min(1) }).strict(),
   z.object({ type: z.literal("error"), code: errorCodeSchema, message: z.string() }).strict(),
 ]);
 export type ChatEvent = z.infer<typeof chatEventSchema>;
@@ -72,6 +73,7 @@ function isRefusal(raw: unknown) {
 export function createChatStream(
   result: { stream: ReadableStream<StreamPart>; output: PromiseLike<unknown> },
   abort: () => void = () => {},
+  format: "json" | "text" = "json",
 ) {
   const reader = result.stream.getReader();
   // Obsłuż odrzucenie od razu, także gdy model odmówi przed walidacją output.
@@ -105,6 +107,13 @@ export function createChatStream(
         if (finishReason !== "stop") { emit(providerError(null)); return; }
         const completed = await output;
         if (!completed.ok) { emit(providerError(completed.error)); return; }
+        if (format === "text") {
+          if (typeof completed.value !== "string" || !completed.value.trim()) {
+            emit(providerError(null)); return;
+          }
+          emit({ type: "text-result", text: completed.value });
+          return;
+        }
         const parsed = chatOutputSchema.safeParse(completed.value);
         if (!parsed.success) { emit(generationError("INVALID_FORMAT")); return; }
         emit({ type: "result", value: parsed.data });
