@@ -4,7 +4,7 @@ import { NoObjectGeneratedError } from "ai";
 export const chatOutputSchema = z.object({
   category: z.enum(["sales", "support", "billing", "unknown"]),
   priority: z.enum(["normal", "high"]),
-  draft: z.string().trim().min(1),
+  draft: z.string(),
   needs_review: z.boolean(),
 }).strict();
 
@@ -13,6 +13,7 @@ export type ChatOutput = z.infer<typeof chatOutputSchema>;
 const errorCodeSchema = z.enum([
   "REFUSED", "TRUNCATED", "INVALID_FORMAT", "STREAM_INTERRUPTED",
   "PROVIDER_ERROR", "RATE_LIMIT", "UNAUTHORIZED", "CONFIG_MISSING", "BAD_REQUEST",
+  "UNSUPPORTED_MODEL", "CAPABILITY_CHECK_FAILED",
 ]);
 export const chatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("delta"), text: z.string() }).strict(),
@@ -33,7 +34,7 @@ export function generationError(code: "REFUSED" | "TRUNCATED" | "INVALID_FORMAT"
   return { type: "error", code, message: messages[code] };
 }
 
-export function providerError(error: unknown): ChatError {
+export function providerError(error: unknown, analysis = false): ChatError {
   if (NoObjectGeneratedError.isInstance(error)) {
     if (error.finishReason === "length") return generationError("TRUNCATED");
     if (error.finishReason === "content-filter") return generationError("REFUSED");
@@ -43,6 +44,9 @@ export function providerError(error: unknown): ChatError {
   for (let i = 0; i < 5 && value && typeof value === "object"; i++) {
     const item = value as { statusCode?: number; status?: number; cause?: unknown };
     const status = item.statusCode ?? item.status;
+    if (analysis && (status === 400 || status === 404 || status === 422)) {
+      return { type: "error", code: "UNSUPPORTED_MODEL", message: "OpenRouter odrzucił tryb analizy. Sprawdź, czy OPENROUTER_MODEL wskazuje model obsługujący structured_outputs i czy dostępny dostawca obsługuje json_schema. Model nie został zmieniony." };
+    }
     if (status === 401 || status === 403) return { type: "error", code: "PROVIDER_ERROR", message: "OpenRouter odrzucił klucz lub dostęp do modelu." };
     if (status === 402) return { type: "error", code: "PROVIDER_ERROR", message: "Brak środków na koncie OpenRouter." };
     if (status === 404) return { type: "error", code: "PROVIDER_ERROR", message: "OpenRouter nie znalazł modelu." };
@@ -96,7 +100,7 @@ export function createChatStream(
           if (value.type === "raw" && isRefusal(value.rawValue)) {
             emit(generationError("REFUSED")); abort(); return;
           }
-          if (value.type === "error") { emit(providerError(value.error)); abort(); return; }
+          if (value.type === "error") { emit(providerError(value.error, format === "json")); abort(); return; }
           if (value.type === "abort") { emit(generationError("STREAM_INTERRUPTED")); return; }
           if (value.type === "text-delta") emit({ type: "delta", text: value.text ?? "" });
           if (value.type === "finish") finishReason = value.finishReason;
@@ -104,9 +108,9 @@ export function createChatStream(
         if (finishReason === "content-filter") { emit(generationError("REFUSED")); return; }
         if (finishReason === "length") { emit(generationError("TRUNCATED")); return; }
         if (!finishReason) { emit(generationError("STREAM_INTERRUPTED")); return; }
-        if (finishReason !== "stop") { emit(providerError(null)); return; }
+        if (finishReason !== "stop") { emit(providerError(null, format === "json")); return; }
         const completed = await output;
-        if (!completed.ok) { emit(providerError(completed.error)); return; }
+        if (!completed.ok) { emit(providerError(completed.error, format === "json")); return; }
         if (format === "text") {
           if (typeof completed.value !== "string" || !completed.value.trim()) {
             emit(providerError(null)); return;

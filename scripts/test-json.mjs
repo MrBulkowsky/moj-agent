@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { streamText, Output } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { chatOutputSchema, createChatStream, readChatEvents } from "../lib/chat-output.ts";
+import { chatOutputSchema, createChatStream, readChatEvents, providerError } from "../lib/chat-output.ts";
+import { checkAnalysisSupport } from "../lib/analysis-support.ts";
 
 const valid = { category: "support", priority: "high", draft: "Prosimy o opis problemu z linkiem.", needs_review: true };
 let count = 0;
@@ -17,6 +18,9 @@ async function generate(text, finishReason = "stop", refusal = false, format = "
         assert.equal(request.response_format.type, "json_schema");
         assert.equal(request.response_format.json_schema.strict, true);
         assert.equal(request.response_format.json_schema.schema.additionalProperties, false);
+        assert.deepEqual(request.response_format.json_schema.schema.required.sort(),
+          ["category", "draft", "needs_review", "priority"]);
+        assert.equal(request.provider.require_parameters, true);
       } else {
         assert.equal(request.response_format, undefined);
       }
@@ -35,7 +39,7 @@ async function generate(text, finishReason = "stop", refusal = false, format = "
     },
   });
   const result = streamText({
-    model: provider("test/model"),
+    model: provider("test/model", format === "json" ? { provider: { require_parameters: true } } : {}),
     output: format === "json" ? Output.object({ schema: chatOutputSchema }) : Output.text(),
     prompt: "test",
     include: { rawChunks: true },
@@ -71,7 +75,8 @@ for (const fixture of fixtures) {
   expectError(await generate(JSON.stringify(fixture)), "INVALID_FORMAT");
 }
 expectError(await generate("To nie jest JSON."), "INVALID_FORMAT");
-expectError(await generate(JSON.stringify({ ...valid, draft: " " })), "INVALID_FORMAT");
+// Podany schemat dopuszcza dowolny string. Nie dodajemy ograniczenia minLength.
+assert.equal(chatOutputSchema.safeParse({ ...valid, draft: "" }).success, true); count++;
 expectError(await generate(JSON.stringify({ ...valid, priority: "urgent" })), "INVALID_FORMAT");
 expectError(await generate(JSON.stringify({ ...valid, needs_review: "true" })), "INVALID_FORMAT");
 expectError(await generate('{"category":"support"', "length"), "TRUNCATED");
@@ -91,6 +96,37 @@ const interrupted = createChatStream({
 const interruptedEvents = [];
 for await (const event of readChatEvents(interrupted)) interruptedEvents.push(event);
 expectError(interruptedEvents, "STREAM_INTERRUPTED");
+const brokenStream = createChatStream({
+  stream: new ReadableStream({ start(c) { c.error(new Error("network")); } }),
+  output: Promise.reject(new Error("network")),
+});
+const brokenEvents = [];
+for await (const event of readChatEvents(brokenStream)) brokenEvents.push(event);
+expectError(brokenEvents, "STREAM_INTERRUPTED");
+
+assert.equal(providerError({ statusCode: 400 }, true).code, "UNSUPPORTED_MODEL"); count++;
+assert.equal(providerError({ statusCode: 402 }, true).code, "PROVIDER_ERROR"); count++;
+assert.equal(providerError({ statusCode: 503 }, true).code, "PROVIDER_ERROR"); count++;
+assert.equal(providerError({ statusCode: 429 }, true).code, "RATE_LIMIT"); count++;
+const upstreamFailure = createChatStream({
+  stream: new ReadableStream({
+    start(c) { c.enqueue({ type: "error", error: { statusCode: 503 } }); c.close(); },
+  }),
+  output: Promise.reject(new Error("provider")),
+});
+const failureEvents = [];
+for await (const event of readChatEvents(upstreamFailure)) failureEvents.push(event);
+expectError(failureEvents, "PROVIDER_ERROR");
+
+// Kontrola możliwości modelu korzysta wyłącznie z lokalnej odpowiedzi testowej.
+const catalogue = (parameters) => async () => Response.json({
+  data: [{ id: "test/model", supported_parameters: parameters }],
+});
+assert.equal(await checkAnalysisSupport("test/model", catalogue(["structured_outputs"])), "supported"); count++;
+assert.equal(await checkAnalysisSupport("test/model", catalogue(["response_format"])), "unsupported"); count++;
+assert.equal(await checkAnalysisSupport("missing/model", catalogue(["structured_outputs"])), "unsupported"); count++;
+assert.equal(await checkAnalysisSupport("test/model", async () => { throw new Error("offline"); }), "unavailable"); count++;
+assert.equal(await checkAnalysisSupport("test/model", async () => Response.json({ bad: true })), "unavailable"); count++;
 
 // Protokół musi obsługiwać podział ramki i polskiego znaku między porcjami sieci.
 const bytes = encoder.encode(JSON.stringify({ type: "result", value: valid }) + "\n");

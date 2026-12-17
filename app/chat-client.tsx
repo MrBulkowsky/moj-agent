@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { chatEventSchema, readChatEvents } from "@/lib/chat-output";
+import StudioAnalysis from "./studio-analysis";
 
 type Message = { role: "user" | "assistant"; content: string };
 
 export default function Home() {
+  const [mode, setMode] = useState<"chat" | "analysis">("chat");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -88,6 +90,13 @@ export default function Home() {
             }
           }}>Wyjdź</button>
         </header>
+        <nav aria-label="Tryb pracy" className="flex gap-2 border-b border-slate-700 bg-slate-800 px-5 pb-4">
+          <button type="button" disabled={busy} aria-pressed={mode === "chat"} onClick={() => setMode("chat")}
+            className={`rounded-lg px-3 py-2 text-sm text-white ${mode === "chat" ? "bg-indigo-600" : "hover:bg-slate-700"}`}>Zwykły czat</button>
+          <button type="button" disabled={busy} aria-pressed={mode === "analysis"} onClick={() => setMode("analysis")}
+            className={`rounded-lg px-3 py-2 text-sm text-white ${mode === "analysis" ? "bg-indigo-600" : "hover:bg-slate-700"}`}>Analiza Studio Nova</button>
+        </nav>
+        {mode === "analysis" ? <StudioAnalysis /> : <>
         <div ref={log} role="log" aria-label="Rozmowa" className="flex-1 space-y-3 overflow-y-auto bg-slate-900 p-5 text-slate-100">
           {messages.map(({ role, content }, index) => (
             <p key={index} className={`w-fit max-w-4/5 rounded-2xl px-4 py-2 whitespace-pre-wrap wrap-anywhere ${role === "user" ? "ml-auto bg-indigo-700 text-white" : "bg-slate-800"}`}>
@@ -108,6 +117,7 @@ export default function Home() {
             Wyślij
           </button>
         </form>
+        </>}
       </section>
     </main>
   );

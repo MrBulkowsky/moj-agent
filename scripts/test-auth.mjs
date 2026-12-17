@@ -42,12 +42,34 @@ async function main() {
     });
     const anonymous = await chat();
     const authenticated = await chat(cookie);
+    const analyze = session => fetch(base + "/api/analyze", {
+      method: "POST",
+      headers: { origin: base, "content-type": "application/json", ...(session ? { cookie: session } : {}) },
+      body: JSON.stringify({ message: "test" }),
+    });
+    const analysisAnonymous = await analyze();
+    const analysisAuthenticated = await analyze(cookie);
+    const page = await fetch(base, { headers: { cookie } });
+    const opensChat = (await page.text()).includes("Mój chatbot");
+    const formLogin = await fetch(base + "/api/session", {
+      method: "POST",
+      headers: { origin: base },
+      body: new URLSearchParams({ password }),
+      redirect: "manual",
+    });
+    const formWorks = formLogin.status === 303 && formLogin.headers.get("location") === "/" &&
+      !!formLogin.headers.get("set-cookie");
     const logout = await fetch(base + "/api/session", { method: "DELETE", headers: { origin: base, cookie } });
     const cleared = /Max-Age=0/i.test(logout.headers.get("set-cookie") || "");
     console.log({ wrong: wrong.status, correct: good.status, anonymous: anonymous.status,
-      authenticated: authenticated.status, logout: logout.status, cookieCleared: cleared });
+      authenticated: authenticated.status,
+      analysisAnonymous: analysisAnonymous.status, analysisAuthenticated: analysisAuthenticated.status,
+      opensChat, formWorks,
+      logout: logout.status, cookieCleared: cleared });
     if (wrong.status !== 401 || good.status !== 204 || anonymous.status !== 401 ||
-        authenticated.status !== 503 || logout.status !== 204 || !cleared) process.exitCode = 1;
+        authenticated.status !== 503 || analysisAnonymous.status !== 401 ||
+        analysisAuthenticated.status !== 503 || !opensChat || !formWorks ||
+        logout.status !== 204 || !cleared) process.exitCode = 1;
   } finally {
     if (server?.pid) {
       try { execFileSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
