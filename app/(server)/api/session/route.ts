@@ -15,14 +15,19 @@ export async function POST(request: Request) {
   if (entry.count >= 10) return new Response("Za dużo prób. Spróbuj za minutę.", { status: 429 });
   entry.count++;
   attempts.set("login", entry);
-  const body = await request.json().catch(() => null);
+  const isForm = request.headers.get("content-type")?.includes("application/x-www-form-urlencoded");
+  const body = isForm
+    ? await request.formData().then(form => ({ password: form.get("password") })).catch(() => null)
+    : await request.json().catch(() => null);
   if (typeof body?.password !== "string" || body.password.length > 1024 ||
       !equal(body.password, process.env.CHAT_PASSWORD!)) {
     return new Response("Nieprawidłowe hasło.", { status: 401 });
   }
   attempts.delete("login");
   (await cookies()).set(cookieName, createSession(), { ...cookieOptions, maxAge: lifetime });
-  return new Response(null, { status: 204 });
+  return isForm
+    ? new Response(null, { status: 303, headers: { Location: "/", "Cache-Control": "no-store" } })
+    : new Response(null, { status: 204 });
 }
 
 export async function DELETE(request: Request) {
