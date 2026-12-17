@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { chatEventSchema, readChatEvents, type ChatOutput } from "@/lib/chat-output";
 
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -9,11 +10,12 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState("");
   const log = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages]);
+  }, [messages, preview]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -23,6 +25,7 @@ export default function Home() {
     const history: Message[] = [...messages, { role: "user", content }];
     setBusy(true);
     setError("");
+    setPreview("");
     setMessages(history);
     setInput("");
     let failure = "Nie udało się odebrać odpowiedzi. Sprawdź połączenie, klucz i nazwę modelu.";
@@ -32,30 +35,34 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: history }),
       });
-      if (response.status === 503) {
-        failure = "Uzupełnij OPENROUTER_API_KEY i OPENROUTER_MODEL w .env.local.";
+      if (!response.ok) {
+        const parsed = chatEventSchema.safeParse(await response.json().catch(() => null));
+        if (parsed.success && parsed.data.type === "error") failure = parsed.data.message;
+        throw new Error();
       }
-      if ([401, 403, 429, 502].includes(response.status)) {
-        failure = response.status === 401 ? "Zaloguj się ponownie." :
-          response.status === 403 ? "Żądanie zostało odrzucone." : await response.text();
+      if (!response.body) throw new Error();
+      let raw = "";
+      let answer: ChatOutput | undefined;
+      for await (const event of readChatEvents(response.body)) {
+        if (event.type === "error") { failure = event.message; throw new Error(); }
+        if (event.type === "delta") { raw += event.text; setPreview(raw); }
+        if (event.type === "result") {
+          if (answer) throw new Error();
+          answer = event.value;
+        }
       }
-      if (!response.ok || !response.body) throw new Error();
-
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      let answer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        answer += value;
-        setMessages([...history, { role: "assistant", content: answer }]);
+      if (!answer) {
+        failure = "Nie otrzymano pełnego, poprawnego wyniku JSON. Spróbuj ponownie.";
+        throw new Error();
       }
-      if (!answer.trim()) throw new Error();
+      setMessages([...history, { role: "assistant", content: JSON.stringify(answer, null, 2) }]);
     } catch {
       setError(failure);
       setMessages(messages);
       setInput(content);
     } finally {
       setBusy(false);
+      setPreview("");
     }
   }
 
@@ -83,6 +90,10 @@ export default function Home() {
               {content}
             </p>
           ))}
+          {preview && <div className="rounded-2xl bg-slate-800 p-4">
+            <p className="mb-2 text-sm text-slate-400">Podgląd — trwa sprawdzanie odpowiedzi…</p>
+            <pre className="whitespace-pre-wrap wrap-anywhere text-sm">{preview}</pre>
+          </div>}
         </div>
         {busy && <p role="status" className="px-5 pb-3 text-slate-600">Model odpowiada…</p>}
         {error && <p role="alert" className="px-5 pb-3 text-red-700">{error}</p>}

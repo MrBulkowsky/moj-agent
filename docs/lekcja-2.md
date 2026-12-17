@@ -1,5 +1,8 @@
 # Lekcja 2 — Studio Nova
 
+Ten dokument opisuje wcześniejszy etap tekstowy. Aktualny format JSON,
+walidację i obsługę błędów opisuje [wynik-json.md](./wynik-json.md).
+
 ## Persona, zasady i format
 
 Persona to uprzejmy asystent Studio Nova przygotowujący szkice odpowiedzi klientom.
