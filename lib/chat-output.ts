@@ -10,6 +10,11 @@ export const chatOutputSchema = z.object({
 
 export type ChatOutput = z.infer<typeof chatOutputSchema>;
 
+// Wspólna funkcja dla końcowego wyniku endpointu i testów lokalnych.
+export function validateAnalysis(value: unknown) {
+  return chatOutputSchema.safeParse(value);
+}
+
 const errorCodeSchema = z.enum([
   "REFUSED", "TRUNCATED", "INVALID_FORMAT", "STREAM_INTERRUPTED",
   "PROVIDER_ERROR", "RATE_LIMIT", "UNAUTHORIZED", "CONFIG_MISSING", "BAD_REQUEST",
@@ -118,7 +123,7 @@ export function createChatStream(
           emit({ type: "text-result", text: completed.value });
           return;
         }
-        const parsed = chatOutputSchema.safeParse(completed.value);
+        const parsed = validateAnalysis(completed.value);
         if (!parsed.success) { emit(generationError("INVALID_FORMAT")); return; }
         emit({ type: "result", value: parsed.data });
       } catch {
@@ -130,6 +135,15 @@ export function createChatStream(
       }
     },
     cancel() { cancelled = true; abort(); return reader.cancel(); },
+  });
+}
+
+export function createAnalysisResponse(
+  result: Parameters<typeof createChatStream>[0],
+  abort: () => void = () => {},
+) {
+  return new Response(createChatStream(result, abort, "json"), {
+    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
 

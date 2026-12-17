@@ -2,17 +2,23 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { streamText, Output } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { chatOutputSchema, createChatStream, readChatEvents, providerError } from "../lib/chat-output.ts";
+import { chatOutputSchema, createChatStream, createAnalysisResponse, readChatEvents, providerError, validateAnalysis } from "../lib/chat-output.ts";
 import { checkAnalysisSupport } from "../lib/analysis-support.ts";
 
 const valid = { category: "support", priority: "high", draft: "Prosimy o opis problemu z linkiem.", needs_review: true };
 let count = 0;
 const encoder = new TextEncoder();
+let unexpectedNetworkCalls = 0;
+globalThis.fetch = async () => {
+  unexpectedNetworkCalls++;
+  throw new Error("Ten test zabrania rzeczywistych połączeń sieciowych.");
+};
 
-async function generate(text, finishReason = "stop", refusal = false, format = "json") {
+async function mockResponse(text, finishReason = "stop", refusal = false, format = "json") {
   const provider = createOpenRouter({
     apiKey: "test-only",
     fetch: async (_url, init) => {
+      assert.equal(String(_url), "https://openrouter.ai/api/v1/chat/completions");
       const request = JSON.parse(init.body);
       if (format === "json") {
         assert.equal(request.response_format.type, "json_schema");
@@ -46,8 +52,14 @@ async function generate(text, finishReason = "stop", refusal = false, format = "
     maxRetries: 0,
     onError: () => {},
   });
+  return format === "json" ? createAnalysisResponse(result) :
+    new Response(createChatStream(result, () => {}, format));
+}
+
+async function generate(text, finishReason = "stop", refusal = false, format = "json") {
+  const response = await mockResponse(text, finishReason, refusal, format);
   const events = [];
-  for await (const event of readChatEvents(createChatStream(result, () => {}, format))) events.push(event);
+  for await (const event of readChatEvents(response.body)) events.push(event);
   return events;
 }
 
@@ -62,6 +74,63 @@ const success = await generate(JSON.stringify(valid));
 assert.deepEqual(success.at(-1), { type: "result", value: valid });
 assert.ok(success.filter(e => e.type === "delta").length >= 1);
 count++;
+
+const lessonResult = {
+  category: "sales",
+  priority: "normal",
+  draft: "Dzień dobry, konsultacja online trwa 45 minut i kosztuje 150 zł brutto.",
+  needs_review: false,
+};
+const { draft: omittedDraft, ...missingDraft } = lessonResult;
+void omittedDraft;
+const validationCases = [
+  { name: "Poprawny wynik z lekcji", value: lessonResult, valid: true },
+  { name: "Brak pola draft", value: missingDraft, valid: false, code: "invalid_type", field: "draft" },
+  { name: 'needs_review jako tekst "false"', value: { ...lessonResult, needs_review: "false" }, valid: false, code: "invalid_type", field: "needs_review" },
+  { name: "Niedozwolona kategoria marketing", value: { ...lessonResult, category: "marketing" }, valid: false, code: "invalid_value", field: "category" },
+  { name: "Dodatkowe pole send_now=true", value: { ...lessonResult, send_now: true }, valid: false, code: "unrecognized_keys", field: "" },
+];
+for (const example of validationCases) {
+  const parsed = validateAnalysis(example.value);
+  assert.equal(parsed.success, example.valid);
+  if (!parsed.success) {
+    assert.ok(parsed.error.issues.some(issue => issue.code === example.code && issue.path.join(".") === example.field));
+    if (example.code === "unrecognized_keys") {
+      assert.ok(parsed.error.issues.some(issue => issue.code === "unrecognized_keys" && issue.keys.includes("send_now")));
+      assert.equal(example.value.send_now, true); // Walidator odrzuca obiekt i nie usuwa pola z wejścia.
+    }
+  } else {
+    assert.deepEqual(parsed.data, lessonResult);
+  }
+  console.log(JSON.stringify({
+    przypadek: example.name,
+    wynik: parsed.success ? "ZAAKCEPTOWANY" : "ODRZUCONY",
+    powod: parsed.success ? "Wszystkie pola zgodne ze schematem." :
+      parsed.error.issues.map(issue => ({ pole: issue.path.join(".") || "(obiekt)", kod: issue.code, opis: issue.message })),
+  }));
+  count++;
+}
+
+const simulations = [
+  { name: "Odmowa zwykłym tekstem", text: "Nie mogę przygotować tej odpowiedzi.", reason: "stop", code: "INVALID_FORMAT" },
+  { name: "Ucięty JSON", text: '{"category":"sales","priority":"normal","draft":"Dziękuję', reason: "length", code: "TRUNCATED" },
+];
+for (const simulation of simulations) {
+  const response = await mockResponse(simulation.text, simulation.reason);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /application\/x-ndjson/);
+  const events = [];
+  for await (const event of readChatEvents(response.body)) events.push(event);
+  expectError(events, simulation.code);
+  assert.equal(events.some(event => event.type === "text-result"), false);
+  console.log(JSON.stringify({
+    symulacja: simulation.name,
+    http: response.status,
+    kod: events.at(-1).code,
+    komunikatWAplikacji: events.at(-1).message,
+    wynikDomyslny: false,
+  }));
+}
 const shortText = "Konsultacja trwa 45 minut i kosztuje 150 zł brutto.";
 const textEvents = await generate(shortText, "stop", false, "text");
 assert.deepEqual(textEvents.at(-1), { type: "text-result", text: shortText }); count++;
@@ -143,4 +212,5 @@ await assert.rejects(async () => {
   for await (const event of readChatEvents(broken)) void event;
 }); count++;
 
-console.log("JSON i streaming — zaliczone sprawdzenia:", count, "(bez połączenia z modelem)");
+assert.equal(unexpectedNetworkCalls, 0);
+console.log("JSON i streaming — zaliczone sprawdzenia:", count, "(rzeczywiste żądania sieciowe:", unexpectedNetworkCalls + ")");

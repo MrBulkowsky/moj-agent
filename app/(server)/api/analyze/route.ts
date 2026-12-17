@@ -3,7 +3,7 @@ import { Output, streamText } from "ai";
 import { hasSession, sameOrigin } from "@/lib/session";
 import { analysisInstructions } from "@/lib/analysis-instructions";
 import { checkAnalysisSupport } from "@/lib/analysis-support";
-import { chatOutputSchema, createChatStream, providerError } from "@/lib/chat-output";
+import { chatOutputSchema, createAnalysisResponse, providerError } from "@/lib/chat-output";
 
 export async function POST(request: Request) {
   const fail = (status: number, code: string, message: string) =>
@@ -38,9 +38,7 @@ export async function POST(request: Request) {
       maxRetries: 0,
       onError: () => {},
     });
-    return new Response(createChatStream(result, () => abort.abort()), {
-      headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
-    });
+    return createAnalysisResponse(result, () => abort.abort());
   } catch (error) {
     return Response.json(providerError(error, true), { status: 502, headers: { "Cache-Control": "no-store" } });
   }
